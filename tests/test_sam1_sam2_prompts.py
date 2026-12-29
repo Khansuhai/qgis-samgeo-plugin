@@ -13,6 +13,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 from samgeo_plugin import samgeo_plugin as sp
 
 
