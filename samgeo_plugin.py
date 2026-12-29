@@ -318,6 +318,7 @@ class SamGeoPlugin:
         worker = self._tiled_worker
         if worker is not None:
             self._tiled_worker = None
+            QgsProject.instance().cleared.disconnect(self._on_project_cleared)
             worker.status.disconnect(self._on_tiled_status)
             worker.progress.disconnect(self._on_tiled_progress)
             worker.finished.disconnect(self._on_tiled_finished)
@@ -1464,6 +1465,7 @@ class SamGeoPlugin:
         worker.progress.connect(self._on_tiled_progress)
         worker.finished.connect(self._on_tiled_finished)
         self._tiled_worker = worker
+        QgsProject.instance().cleared.connect(self._on_project_cleared)
 
         self._set_tiled_running(True)
         self._on_tiled_status("Starting...")
@@ -1510,6 +1512,7 @@ class SamGeoPlugin:
             "use_temp_file": use_temp_file,
             "is_raster": is_raster,
             "image_was_set": self.current_image_path is not None,
+            "project_open": True,
         }
 
     def _confirm_tiles(self, n_tiles):
@@ -1575,6 +1578,11 @@ class SamGeoPlugin:
         if done < total and self.cancel_tiled_btn.isEnabled():
             self._on_tiled_status(f"Processing tile {done + 1} of {total}...")
 
+    def _on_project_cleared(self):
+        """Note that the project of the tiled run was closed."""
+        if self._tiled_job is not None:
+            self._tiled_job["project_open"] = False
+
     def _on_tiled_finished(self):
         """Show the result of the tiled segmentation."""
         worker, job = self._tiled_worker, self._tiled_job
@@ -1582,6 +1590,7 @@ class SamGeoPlugin:
             return
         worker.wait()
         self._tiled_worker = self._tiled_job = None
+        QgsProject.instance().cleared.disconnect(self._on_project_cleared)
         self._set_tiled_running(False)
 
         # generate_masks_tiled replaces the model's image with the last
@@ -1631,10 +1640,13 @@ class SamGeoPlugin:
             result_layer = QgsVectorLayer(output_path, layer_name, "ogr")
             num_objects = result_layer.featureCount() if result_layer.isValid() else 0
 
-        if self.add_to_map_check.isChecked() and result_layer.isValid():
-            QgsProject.instance().addMapLayer(result_layer)
-
         lines = list(job["summary"])
+        if self.add_to_map_check.isChecked() and result_layer.isValid():
+            if job["project_open"]:
+                QgsProject.instance().addMapLayer(result_layer)
+            else:
+                lines.append("Not added to the map: another project was opened.")
+
         if failures:
             lines.append(f"Failed tiles: {len(failures)} (skipped; see the SamGeo log)")
         found = "unknown" if num_objects is None else num_objects

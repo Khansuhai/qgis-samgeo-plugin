@@ -193,6 +193,31 @@ def test_cancel_is_too_late_while_saving(app, plugin):
     assert plugin.text_status_label.text() == "Done. Saved to out.tif"
 
 
+@pytest.mark.parametrize("switch", [False, True])
+def test_result_stays_out_of_another_project(app, plugin, monkeypatch, switch):
+    monkeypatch.setattr(sp, "QgsProject", MagicMock())
+    project = sp.QgsProject.instance()
+    listeners = []
+    project.cleared.connect.side_effect = listeners.append
+    project.cleared.disconnect.side_effect = listeners.remove
+    plugin.add_to_map_check.setChecked(True)
+    plugin.sam.hold.clear()
+    plugin.segment_by_text()
+    wait_until(app, lambda: plugin.sam.tiles == [0])
+    if switch:
+        # QGIS emits this when a project is closed for a new or another one.
+        for listener in list(listeners):
+            listener()
+    plugin.sam.hold.set()
+    wait_until(app, lambda: plugin._tiled_worker is None)
+
+    assert plugin.errors == []
+    assert plugin.output.read_text() == "mask"
+    assert project.addMapLayer.called is not switch
+    assert ("another project" in plugin.results_text.toPlainText()) is switch
+    assert listeners == []
+
+
 def test_failed_preparation_is_shown(app, plugin, monkeypatch):
     def fail(*_args):
         raise OSError("disk full")
