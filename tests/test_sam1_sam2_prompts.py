@@ -214,6 +214,27 @@ def test_other_geotiff_suffixes(plugin, monkeypatch, tmp_path, name):
     assert os.listdir(tmp_path) == [name]
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_other_files_are_kept(plugin, monkeypatch, tmp_path, fails):
+    load(plugin, monkeypatch, "SamGeo (SAM1)")
+    plugin.sam.predict()
+    neighbor = tmp_path / "out.tiff.tmp.tif"
+    neighbor.write_text("mine")
+    output = tmp_path / "out.tiff"
+    output.write_text("old")
+    if fails:
+        save = MagicMock(side_effect=OSError("disk full"))
+        monkeypatch.setattr(plugin.sam, "save_prediction", save)
+        with pytest.raises(OSError, match="disk full"):
+            plugin._save_mask_raster(str(output), True)
+    else:
+        plugin._save_mask_raster(str(output), True)
+
+    assert neighbor.read_text() == "mine"
+    assert output.read_text() == ("old" if fails else "mask")
+    assert sorted(tmp_path.iterdir()) == [output, neighbor]
+
+
 def test_sam3_is_unchanged(plugin, monkeypatch):
     load(plugin, monkeypatch, "SamGeo3 (SAM3)")
     plugin.box_coords = [1.0, 2.0, 30.0, 40.0]
