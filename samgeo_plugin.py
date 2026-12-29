@@ -546,6 +546,12 @@ class SamGeoPlugin:
             "Enable Interactive Mode (Point/Box Prompts)"
         )
         self.interactive_check.setChecked(True)
+        self.interactive_check.setToolTip(
+            "Only for SAM3. SAM1 and SAM2 always take point and box prompts."
+        )
+        self.model_combo.currentTextChanged.connect(
+            lambda text: self.interactive_check.setEnabled(model_family(text) == "sam3")
+        )
         backend_layout.addWidget(self.interactive_check)
 
         # Load model button
@@ -1201,6 +1207,7 @@ class SamGeoPlugin:
             QCoreApplication.processEvents()
 
             self.sam.set_image(source)
+            self._clear_prompts_of_other_image(source)
             self.current_layer = layer
             self._inv_gt_cache = None
             self.current_image_path = source
@@ -1237,6 +1244,7 @@ class SamGeoPlugin:
             QCoreApplication.processEvents()
 
             self.sam.set_image(file_path)
+            self._clear_prompts_of_other_image(file_path)
             self.current_image_path = file_path
             self.image_needs_reset = False
             self._clear_mask_result()
@@ -2298,6 +2306,19 @@ class SamGeoPlugin:
             self.sam.masks = None
         self.last_prompt_type = None
         self.mask_source_path = None
+
+    def _clear_prompts_of_other_image(self, source):
+        """Drop points and boxes that were placed on another image.
+
+        They are stored as pixel positions of the image they were drawn on.
+
+        Args:
+            source: Path of the image that is being set.
+        """
+        if source != self.current_image_path:
+            self.clear_points()
+            self.clear_batch_points()
+            self.clear_box()
 
     def _uses_predictor(self):
         """Return True for SAM1 and SAM2, which answer prompts with ``predict``."""

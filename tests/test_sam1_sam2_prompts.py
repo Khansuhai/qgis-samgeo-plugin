@@ -98,7 +98,8 @@ def plugin(monkeypatch):
         "model_combo backend_combo device_combo conf_spin interactive_check "
         "point_status_label box_status_label results_text auto_show_check "
         "add_fg_point_btn add_bg_point_btn draw_box_btn output_path_edit "
-        "output_format_combo unique_check add_to_map_check layer_combo"
+        "output_format_combo unique_check add_to_map_check layer_combo "
+        "points_list batch_points_list batch_points_count_label box_label"
     ).split():
         setattr(plugin, name, MagicMock())
     plugin.auto_show_check.isChecked.return_value = False
@@ -227,3 +228,54 @@ def test_sam3_is_unchanged(plugin, monkeypatch):
 
     assert plugin.errors == []
     assert plugin.sam.saved == [("/data/out.tif", True)]
+
+
+@pytest.mark.parametrize("from_layer", [True, False])
+@pytest.mark.parametrize("name, kept", [("a.tif", True), ("b.tif", False)])
+def test_prompts_belong_to_their_image(
+    plugin, monkeypatch, tmp_path, from_layer, name, kept
+):
+    """Prompts are pixel positions, so they mean nothing on another image."""
+    load(plugin, monkeypatch, "SamGeo (SAM1)")
+    image = tmp_path / name
+    image.touch()
+    plugin.current_image_path = str(tmp_path / "a.tif")
+    plugin.point_coords, plugin.point_labels = [[1, 2]], [1]
+    plugin.batch_point_coords = [[3, 4]]
+    plugin.batch_point_coords_map = [[30.0, 40.0]]
+    plugin.box_coords = [1, 2, 3, 4]
+
+    if from_layer:
+        project = sp.QgsProject.instance.return_value
+        project.mapLayer.return_value.source.return_value = str(image)
+        plugin.set_image_from_layer()
+    else:
+        plugin.image_path_edit.text.return_value = str(image)
+        plugin.set_image_from_file()
+
+    assert plugin.errors == []
+    assert plugin.current_image_path == str(image)
+    assert bool(plugin.point_coords) is kept
+    assert bool(plugin.point_labels) is kept
+    assert bool(plugin.batch_point_coords) is kept
+    assert bool(plugin.batch_point_coords_map) is kept
+    assert (plugin.box_coords is not None) is kept
+
+
+def test_interactive_mode_is_a_sam3_setting():
+    from PyQt6.QtWidgets import QApplication, QMainWindow
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    window = QMainWindow()
+    iface = MagicMock()
+    iface.mainWindow.return_value = window
+    plugin = sp.SamGeoPlugin(iface)
+    plugin.dock_widget = plugin.create_dock_widget()
+    enabled = {}
+    for i in range(plugin.model_combo.count()):
+        plugin.model_combo.setCurrentIndex(i)
+        family = sp.model_family(plugin.model_combo.currentText())
+        enabled[family] = plugin.interactive_check.isEnabled()
+    assert enabled["sam3"]
+    assert not enabled["sam1"]
+    assert not enabled.get("sam2")
